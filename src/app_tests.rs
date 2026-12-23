@@ -332,6 +332,85 @@ fn previews_are_undone() {
 }
 
 #[test]
+fn previews_go_back_to_what_was_there() {
+    let position = |x| format!("output \"DP-2\" {{\n    position x={x} y=0\n}}\n");
+    let last_call = |f: &Fixture| f.niri.borrow().calls.last().cloned();
+
+    // Positions we cannot know from the config are restored as they were
+    for config in ["include \"outputs.kdl\"\n", "output {\n"] {
+        let mut f = Fixture::new("preview-unknown", config);
+        f.keys("<Tab>Jp<Esc>y");
+        assert_eq!(last_call(&f).unwrap(), "DP-2 1920,0", "{config}");
+    }
+
+    // The config changed on disk meanwhile: that wins, now and in the next save
+    let mut f = Fixture::new("preview-outside", &position(1920));
+    f.keys("<Tab>Jp");
+    f.dir.write("config.kdl", &position(5000));
+    f.keys("ry");
+    assert_eq!(last_call(&f).unwrap(), "DP-2 5000,0");
+    f.keys("<Tab>hs");
+    f.assert_saved();
+    assert!(f.config().contains("position x=5000 y=0"), "{}", f.config());
+
+    // Moving back by hand leaves nothing to preview or save, but must still undo
+    for key in ["p", "s"] {
+        let mut f = Fixture::new("preview-moved-back", &position(1920));
+        f.keys("<Tab>lph").keys(key);
+        assert_eq!(last_call(&f).unwrap(), "DP-2 1920,0");
+        assert!(f.app.preview.is_none());
+    }
+}
+
+#[test]
+fn the_edited_bind_stays_selected() {
+    let selected = |f: &Fixture| f.app.keybindings.selected().unwrap().binding.combo;
+    let mut f = Fixture::new("selection", BINDS);
+    f.keys("<F2>/mod+b<Enter>aMod+N<Tab><Tab>new<Enter>");
+    assert_eq!(selected(&f), "Mod+N");
+    f.keys("d");
+    assert!(!f.app.keybindings.has_pending_changes());
+
+    f.keys("kk");
+    let combo = selected(&f);
+    assert_ne!(combo, "Mod+A");
+    f.dir.write("config.kdl", &BINDS.replace("    Mod+A { spawn \"a\"; }\n", ""));
+    f.keys("r");
+    assert_eq!(selected(&f), combo);
+}
+
+#[test]
+fn long_rejections_can_be_scrolled() {
+    fn long(_: &Path) -> Validation {
+        Validation::Invalid((0..60).map(|i| format!("line {i}\n")).collect())
+    }
+    let mut f = Fixture::new("long", BINDS);
+    f.app.validator = long;
+    f.keys("<F2>ds");
+    assert!(!f.screen(80, 24).contains("line 59"));
+    for _ in 0..100 {
+        f.keys("j");
+        f.screen(80, 24);
+    }
+    assert!(f.screen(80, 24).contains("line 59"));
+    f.keys("k");
+    assert!(!f.screen(80, 24).contains("line 59"));
+    f.keys("<Esc>");
+    assert!(f.app.popup.is_none());
+}
+
+#[test]
+fn a_broken_config_can_be_reloaded_after_searching() {
+    let mut f = Fixture::new("broken-search", BINDS);
+    f.keys("<F2>/mod<F1>");
+    f.dir.write("config.kdl", "binds {\n");
+    f.keys("r<F2>");
+    f.dir.write("config.kdl", BINDS);
+    f.keys("r");
+    assert!(f.app.config.is_ok());
+}
+
+#[test]
 fn config_tabs_work_without_niri() {
     let mut f = Fixture::new("down", BINDS);
     f.niri.borrow_mut().down = true;
@@ -376,16 +455,23 @@ fn key_releases_and_modified_keys_are_ignored() {
     let mut release = KeyEvent::from(KeyCode::Char('d'));
     release.kind = KeyEventKind::Release;
     assert!(!f.app.handle_event(Event::Key(release)));
-    f.app.handle_event(Event::Key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL)));
+    let ctrl_alt = KeyModifiers::CONTROL | KeyModifiers::ALT;
+    for modifiers in [KeyModifiers::CONTROL, KeyModifiers::ALT, ctrl_alt] {
+        f.app.handle_event(Event::Key(KeyEvent::new(KeyCode::Char('d'), modifiers)));
+    }
     assert!(!f.app.keybindings.has_pending_changes());
+    f.keys("a");
+    f.app.handle_event(Event::Key(KeyEvent::new(KeyCode::Char('@'), ctrl_alt)));
+    assert_eq!(f.app.keybindings.edit_mode.as_ref().unwrap().key_combo.text(), "@");
 }
 
 #[test]
 fn includes_are_pointed_out() {
     let mut f = Fixture::new("includes", "include \"other.kdl\"\n");
-    assert!(!f.screen(100, 24).contains("includes other files"));
-    f.keys("<F2>");
-    assert!(f.screen(100, 24).contains("includes other files"));
+    for tab in ["<F1>", "<F2>", "<F3>"] {
+        f.keys(tab);
+        assert!(f.screen(80, 24).contains("Included files are not read here, and may override what"));
+    }
 }
 
 /// Draw every tab, dialog and prompt at many sizes, with awkward text.

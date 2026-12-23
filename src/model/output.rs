@@ -180,10 +180,10 @@ impl OutputViewModel {
         };
         let others = self.layout().filter(|(o, _)| o.name != output.name);
         let edge = |(o, pos): &(&OutputState, Position)| match side {
-            SnapSide::Left => -pos.x,
-            SnapSide::Right => pos.x + o.logical_size.width as i32,
-            SnapSide::Above => -pos.y,
-            SnapSide::Below => pos.y + o.logical_size.height as i32,
+            SnapSide::Left => -i64::from(pos.x),
+            SnapSide::Right => i64::from(pos.x) + i64::from(o.logical_size.width),
+            SnapSide::Above => -i64::from(pos.y),
+            SnapSide::Below => i64::from(pos.y) + i64::from(o.logical_size.height),
         };
         let Some((other, pos)) = others.max_by_key(edge) else {
             return;
@@ -207,7 +207,10 @@ impl OutputViewModel {
         let min_y = self.layout().map(|(_, pos)| pos.y).min().unwrap_or(0);
         let positions: Vec<_> = self
             .layout()
-            .map(|(o, pos)| (o.name.clone(), Position::new(pos.x - min_x, pos.y - min_y)))
+            .map(|(o, pos)| {
+                let (x, y) = (pos.x.saturating_sub(min_x), pos.y.saturating_sub(min_y));
+                (o.name.clone(), Position::new(x, y))
+            })
             .collect();
         for (name, position) in positions {
             self.set_position(name, position);

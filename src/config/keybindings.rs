@@ -124,7 +124,7 @@ pub fn edit_keybindings(config: &ConfigDocument, changes: &KeybindingChanges) ->
 
     for (i, (node, old)) in nodes.iter().zip(&old).enumerate() {
         if changes.deleted.contains(&i) {
-            edit::remove_node(&mut edits, text, node);
+            edit::remove_node(&mut edits, text, node)?;
         } else if let Some(new) = changes.modified.get(&i) {
             edit_binding(&mut edits, text, node, old, new)?;
             expected.push(new.clone());

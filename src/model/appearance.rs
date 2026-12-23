@@ -672,12 +672,12 @@ impl AppearanceViewModel {
         let Some((min, max)) = field.number_range() else {
             return;
         };
+        // Rounded so that 4.1 - 1 does not become 3.0999999999999996
+        let adjust = |n: f64| (((n + amount) * 1e6).round() / 1e6).clamp(min, max);
         match self.value(field) {
-            FieldValue::Number(n) => {
-                self.set(field, FieldValue::Number((n + amount).clamp(min, max)));
-            }
+            FieldValue::Number(n) => self.set(field, FieldValue::Number(adjust(n))),
             FieldValue::OptionalNumber(n) => {
-                let n = (n.unwrap_or(0.0) + amount).clamp(min, max);
+                let n = adjust(n.unwrap_or(0.0));
                 self.set(field, FieldValue::OptionalNumber(Some(n)));
             }
             _ => {}

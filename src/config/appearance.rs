@@ -1,4 +1,4 @@
-use anyhow::{ensure, Result};
+use anyhow::{bail, ensure, Result};
 use kdl::{KdlDocument, KdlNode, KdlValue};
 
 use super::document::ConfigDocument;
@@ -123,16 +123,34 @@ pub fn edit_appearance(
     config: &ConfigDocument,
     changes: &[(AppearanceField, FieldValue)],
 ) -> Result<String> {
+    let border = AppearanceField::BorderEnabled;
+    let changes_border = |(f, _): &(AppearanceField, _)| f.section() == AppearanceSection::Border;
+    if config.has_includes()
+        && read_field(config.doc(), border).is_none()
+        && changes.iter().any(changes_border)
+        && !changes.iter().any(|(f, _)| *f == border)
+    {
+        // A new border section has to say on or off, which would override an included file.
+        bail!("an included file may control the border; set `enabled` for it here first");
+    }
+
     let mut text = config.text().to_string();
     for (field, value) in changes {
         text = write_field(&text, *field, value)?;
     }
 
+    // Every field must now read as asked for, and the others as before.
     let doc = edit::parse(&text)?;
-    for (field, value) in changes {
-        let written = read_field(&doc, *field).unwrap_or_else(|| field.default_value());
+    let value_in = |doc, field: AppearanceField| {
+        read_field(doc, field).unwrap_or_else(|| field.default_value())
+    };
+    for field in AppearanceSection::all().iter().flat_map(|s| s.fields()) {
+        let expected = match changes.iter().find(|(f, _)| f == field) {
+            Some((_, value)) => value.clone(),
+            None => value_in(config.doc(), *field),
+        };
         ensure!(
-            written == *value,
+            value_in(&doc, *field) == expected,
             "internal error: {} {} would not be saved correctly",
             field.section().name(),
             field.name()
@@ -199,7 +217,7 @@ fn write_color(
         }
         ColorValue::Gradient { from, to, angle, relative_to, color_space } => {
             let Some(name) = gradient_name else {
-                anyhow::bail!("niri does not support a gradient for {name}");
+                bail!("niri does not support a gradient for {name}");
             };
             // Any solid colour stays as it is: niri prefers the gradient.
             let mut source = format!("{name} from={} to={}", kdl_string(from), kdl_string(to));
@@ -264,7 +282,7 @@ fn remove(text: &str, section: Option<&str>, name: &str) -> Result<String> {
     let doc = edit::parse(text)?;
     let mut edits = TextEdits::default();
     if let Some(node) = settings_block(&doc, section).and_then(|block| edit::find(block, name)) {
-        edit::remove_node(&mut edits, text, node);
+        edit::remove_node(&mut edits, text, node)?;
     }
     edits.apply(text)
 }
@@ -443,6 +461,16 @@ binds {
                 }
             }
         }
+    }
+
+    #[test]
+    fn borders_from_included_files_are_not_switched_off() {
+        let text = "include \"theme.kdl\"\n";
+        let on = (BorderEnabled, FieldValue::Boolean(true));
+        let changes = [on, (BorderWidth, FieldValue::Number(2.0))];
+        assert!(edit_appearance(&config("border-include", text), &changes[1..]).is_err());
+        let out = edit_appearance(&config("border-include", text), &changes).unwrap();
+        assert!(!out.contains("off"), "{out}");
     }
 
     #[test]

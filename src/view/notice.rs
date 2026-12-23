@@ -5,7 +5,7 @@ use ratatui::{
     widgets::{Block, Borders, Widget},
 };
 
-use super::draw::{dialog, put, wrap, VALUE};
+use super::draw::{dialog, put, scroll_arrows, wrap, VALUE};
 
 /// Text shown in place of a tab's usual content
 pub struct NoticeWidget<'a> {
@@ -44,22 +44,42 @@ impl Widget for NoticeWidget<'_> {
 pub struct PopupWidget<'a> {
     title: &'a str,
     text: &'a str,
+    scroll: usize,
 }
 
 impl<'a> PopupWidget<'a> {
     pub fn new(title: &'a str, text: &'a str) -> Self {
-        Self { title, text }
+        Self { title, text, scroll: 0 }
+    }
+
+    pub fn scrolled(self, scroll: usize) -> Self {
+        Self { scroll, ..self }
+    }
+
+    fn width(area: Rect) -> u16 {
+        area.width.min(100)
+    }
+
+    fn lines(&self, area: Rect) -> Vec<String> {
+        wrap(self.text, Self::width(area).saturating_sub(4).into())
+    }
+
+    /// How far the text can be scrolled when drawn in this area
+    pub fn max_scroll(&self, area: Rect) -> usize {
+        (self.lines(area).len() + 2).saturating_sub(area.height.into())
     }
 }
 
 impl Widget for PopupWidget<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        let width = area.width.min(100);
-        let lines = wrap(self.text, width.saturating_sub(4).into());
+        let lines = self.lines(area);
         let height = (lines.len() + 2).min(area.height.into()) as u16;
-        let inner = dialog(buf, area, self.title, (width, height));
-        for (y, line) in lines.iter().enumerate() {
+        let inner = dialog(buf, area, self.title, (Self::width(area), height));
+        for (y, line) in lines.iter().skip(self.scroll).enumerate() {
             put(buf, inner, 0, y as u16, line, VALUE);
         }
+        // In the margin, so that the arrows cover no text
+        let margin = Rect { width: inner.width + 1, ..inner };
+        scroll_arrows(buf, margin, self.scroll, lines.len());
     }
 }

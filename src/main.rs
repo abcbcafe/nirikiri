@@ -11,9 +11,10 @@ use anyhow::{bail, Context, Result};
 use ratatui::crossterm::event::{self, DisableBracketedPaste, EnableBracketedPaste};
 use ratatui::crossterm::execute;
 use ratatui::DefaultTerminal;
-use std::io::stdout;
+use std::io::{stdout, IsTerminal};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::os::fd::{AsFd, OwnedFd};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -37,11 +38,8 @@ fn main() -> Result<()> {
     };
     let location = ConfigLocation::resolve(config_path)?;
 
-    // Leave the main loop on these signals, so that the terminal is restored.
     let stop = Arc::new(AtomicBool::new(false));
-    for signal in [signal_hook::consts::SIGTERM, signal_hook::consts::SIGHUP] {
-        signal_hook::flag::register(signal, Arc::clone(&stop))?;
-    }
+    stop_on_signals(Arc::clone(&stop))?;
 
     // This also restores the terminal if the app panics.
     let mut terminal = ratatui::try_init().context("could not set up the terminal")?;
@@ -63,15 +61,65 @@ fn main() -> Result<()> {
 }
 
 fn run(terminal: &mut DefaultTerminal, app: &mut App, stop: &AtomicBool) -> Result<()> {
+    let tty = open_tty()?;
     let mut redraw = true;
 
     while !app.should_quit && !stop.load(Ordering::Relaxed) {
         if redraw {
             terminal.draw(|f| app.draw(f))?;
+            redraw = false;
         }
-        redraw = event::poll(Duration::from_millis(100))? && app.handle_event(event::read()?);
+        if !wait_for_input(&tty)? {
+            break;
+        }
+        // Resizes do not count as input, so always look for events.
+        while !app.should_quit && event::poll(Duration::ZERO)? {
+            redraw |= app.handle_event(event::read()?);
+        }
     }
     Ok(())
+}
+
+/// On SIGTERM and SIGHUP, leave the main loop so that previews are undone and the terminal is
+/// restored. If that does not happen soon, exit anyway.
+fn stop_on_signals(stop: Arc<AtomicBool>) -> Result<()> {
+    use signal_hook::consts::{SIGHUP, SIGTERM};
+    let mut signals = signal_hook::iterator::Signals::new([SIGTERM, SIGHUP])?;
+    std::thread::spawn(move || {
+        if signals.forever().next().is_some() {
+            stop.store(true, Ordering::Relaxed);
+            std::thread::sleep(Duration::from_secs(2));
+            ratatui::restore();
+            std::process::exit(1);
+        }
+    });
+    Ok(())
+}
+
+/// The terminal that key presses are read from, chosen like crossterm does.
+fn open_tty() -> Result<OwnedFd> {
+    let stdin = std::io::stdin();
+    if stdin.is_terminal() {
+        Ok(stdin.as_fd().try_clone_to_owned()?)
+    } else {
+        Ok(std::fs::File::open("/dev/tty").context("no terminal to read keys from")?.into())
+    }
+}
+
+/// Wait briefly for input. Returns whether the terminal is still there: once it is closed,
+/// crossterm would try to read from it forever.
+fn wait_for_input(tty: &OwnedFd) -> Result<bool> {
+    use rustix::event::{poll, PollFd, PollFlags, Timespec};
+    let timeout = Timespec { tv_sec: 0, tv_nsec: 100_000_000 };
+    let mut fds = [PollFd::new(tty, PollFlags::IN)];
+    match poll(&mut fds, Some(&timeout)) {
+        Ok(_) => {
+            let gone = PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL;
+            Ok(!fds[0].revents().intersects(gone))
+        }
+        Err(rustix::io::Errno::INTR) => Ok(true),
+        Err(e) => Err(e).context("could not wait for input"),
+    }
 }
 
 /// Returns the config path if one was given, or `None` if there is nothing left to do.

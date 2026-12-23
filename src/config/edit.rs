@@ -114,8 +114,58 @@ fn newline(text: &str) -> &'static str {
     }
 }
 
+/// Everything KDL treats as the end of a line, and so of a `//` comment
+const NEWLINES: [char; 6] = ['\n', '\r', '\u{85}', '\u{c}', '\u{2028}', '\u{2029}'];
+
 fn line_start(text: &str, at: usize) -> usize {
-    text[..at].rfind('\n').map_or(0, |i| i + 1)
+    let before = &text[..at];
+    before.trim_end_matches(|c| !NEWLINES.contains(&c)).len()
+}
+
+/// The end of the line containing `at`, without and with its line break
+fn line_end(text: &str, at: usize) -> (usize, usize) {
+    let end = at + text[at..].find(NEWLINES).unwrap_or(text.len() - at);
+    let rest = &text[end..];
+    let break_len = if rest.starts_with("\r\n") {
+        2
+    } else {
+        rest.chars().next().map_or(0, char::len_utf8)
+    };
+    (end, end + break_len)
+}
+
+/// The parser leaves a commented-out value or block at the end of a node (`a 1 /-2 /-{ }`) out of
+/// the node's range. These are rare, so rather than risk misplacing an edit, refuse it.
+fn refuse_trailing_slashdash(text: &str, node: &KdlNode) -> Result<()> {
+    let mut rest = &text[node_range(node).end..];
+    loop {
+        let trimmed = rest.trim_start_matches([' ', '\t']);
+        rest = if let Some(comment) = trimmed.strip_prefix("/*") {
+            let mut depth = 1;
+            let mut at = 0;
+            while depth > 0 && at < comment.len() {
+                let here = &comment[at..];
+                if here.starts_with("/*") {
+                    depth += 1;
+                    at += 2;
+                } else if here.starts_with("*/") {
+                    depth -= 1;
+                    at += 2;
+                } else {
+                    at += here.chars().next().map_or(1, char::len_utf8);
+                }
+            }
+            &comment[at..]
+        } else if let Some(continued) = trimmed.strip_prefix('\\') {
+            &continued[line_end(continued, 0).1..]
+        } else {
+            if trimmed.starts_with("/-") {
+                let name = node.name().value();
+                bail!("`{name}` has a commented-out part (/-) at its end; remove that first");
+            }
+            return Ok(());
+        };
+    }
 }
 
 /// The whitespace a line begins with.
@@ -145,6 +195,7 @@ pub fn insert_child(
     };
 
     let Some(block) = parent.children() else {
+        refuse_trailing_slashdash(text, parent)?;
         edits.insert(range.end, format!(" {{{nl}{}{indent}}}", render(&inner)));
         return Ok(());
     };
@@ -165,12 +216,10 @@ pub fn insert_child(
         let inner = sibling.map_or(inner.as_str(), |start| line_indent(text, start));
         edits.insert(close_line, render(inner));
     } else {
-        // Inline block such as `{ a; b; }`.
-        let end = text[..close].trim_end().len();
-        let sep = if text[..end].ends_with(['{', ';']) { " " } else { "; " };
-        let pad = if end == close { " " } else { "" };
+        // Inline block such as `{ a; b; }`. Its last node always has a terminator.
+        let pad = if text[..close].ends_with([' ', '\t']) { "" } else { " " };
         let inline: Vec<_> = children.iter().map(NewNode::render_inline).collect();
-        edits.insert(end, format!("{sep}{}{pad}", inline.join(" ")));
+        edits.insert(close, format!("{pad}{} ", inline.join(" ")));
     }
     Ok(())
 }
@@ -190,7 +239,8 @@ pub fn append_top_level(edits: &mut TextEdits, text: &str, node: &NewNode) {
 
 /// Remove a node together with its terminator, and its whole line if nothing else is on it.
 /// A `//` comment trailing the node describes that node, so it goes too.
-pub fn remove_node(edits: &mut TextEdits, text: &str, node: &KdlNode) {
+pub fn remove_node(edits: &mut TextEdits, text: &str, node: &KdlNode) -> Result<()> {
+    refuse_trailing_slashdash(text, node)?;
     let range = node_range(node);
     let skip_blanks = |at: usize| {
         let rest = &text[at..];
@@ -203,18 +253,18 @@ pub fn remove_node(edits: &mut TextEdits, text: &str, node: &KdlNode) {
         end = after + 1;
     }
     let after = skip_blanks(end);
-    let line_end = text[after..].find('\n').map_or(text.len(), |i| after + i);
+    let (line_end, next_line) = line_end(text, after);
     let tail = text[after..line_end].trim();
     let ends_line = tail.is_empty() || tail.starts_with("//");
 
     if ends_line && starts_line(text, range.start) {
-        let next = (line_end + 1).min(text.len());
-        edits.delete(line_start(text, range.start)..next);
+        edits.delete(line_start(text, range.start)..next_line);
     } else if ends_line || tail.starts_with('}') {
         edits.delete(range.start..end);
     } else {
         edits.delete(range.start..after);
     }
+    Ok(())
 }
 
 /// Quote a string as KDL v1.
@@ -275,7 +325,7 @@ mod tests {
         let doc = parse(text).unwrap();
         let mut edits = TextEdits::default();
         let block = find(&doc, parent).unwrap().children().unwrap();
-        remove_node(&mut edits, text, find(block, child).unwrap());
+        remove_node(&mut edits, text, find(block, child).unwrap()).unwrap();
         let out = edits.apply(text).unwrap();
         parse(&out).unwrap_or_else(|e| panic!("{e}\n{out}"));
         out
@@ -290,6 +340,8 @@ mod tests {
         assert_eq!(insert("a { b { x; }; }\n", "a", "c"), "a { b { x; }; c; }\n");
         assert_eq!(insert("a {}\n", "a", "c"), "a { c; }\n");
         assert_eq!(insert("a { }\n", "a", "c"), "a { c; }\n");
+        assert_eq!(insert("a { b; /* x */ }\n", "a", "c"), "a { b; /* x */ c; }\n");
+        assert_eq!(insert("a {\n  b\n  /* x */ }\n", "a", "c"), "a {\n  b\n  /* x */ c; }\n");
         assert_eq!(insert("a\nz\n", "a", "c"), "a {\n    c\n}\nz\n");
         assert_eq!(insert("a {\r\n  b\r\n}\r\n", "a", "c"), "a {\r\n  b\r\n  c\r\n}\r\n");
         assert_eq!(insert("// å\na {\n  b \"å\"\n}\n", "a", "c"), "// å\na {\n  b \"å\"\n  c\n}\n");
@@ -304,6 +356,28 @@ mod tests {
         assert_eq!(remove("a {\n  b {\n    x\n  }\n  c\n}\n", "a", "b"), "a {\n  c\n}\n");
         assert_eq!(remove("a {\n  b; c\n}\n", "a", "b"), "a {\n  c\n}\n");
         assert_eq!(remove("a {\n  c; b // note\n}\n", "a", "b"), "a {\n  c;  // note\n}\n");
+    }
+
+    #[test]
+    fn comments_end_at_any_kdl_line_break() {
+        for nl in ["\n", "\r\n", "\r", "\u{85}", "\u{c}", "\u{2028}", "\u{2029}"] {
+            let text = format!("a {{\n  b 1 // x{nl}  c 2\n}}\n");
+            assert_eq!(remove(&text, "a", "b"), "a {\n  c 2\n}\n", "{nl:?}");
+        }
+    }
+
+    #[test]
+    fn trailing_slashdash_is_refused() {
+        for text in ["a /-{ b; }\n", "a 1 /-2\n", "a /* { */ /-x=1\n", "a \\\n  /-{ b; }\n"] {
+            let doc = parse(text).unwrap();
+            let node = &doc.nodes()[0];
+            let mut edits = TextEdits::default();
+            assert!(insert_child(&mut edits, text, node, &[NewNode::leaf("c")]).is_err(), "{text}");
+            assert!(remove_node(&mut edits, text, node).is_err(), "{text}");
+        }
+        let text = "a 1 /* x /* y */ */ // /-\n";
+        let doc = parse(text).unwrap();
+        assert!(remove_node(&mut TextEdits::default(), text, &doc.nodes()[0]).is_ok());
     }
 
     #[test]

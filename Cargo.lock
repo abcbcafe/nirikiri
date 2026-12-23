@@ -696,6 +696,7 @@ dependencies = [
  "kdl 6.5.0",
  "niri-ipc",
  "ratatui",
+ "rustix",
  "signal-hook",
 ]
 

@@ -17,9 +17,9 @@ Run with `cargo run` from the project directory, or install with `cargo install 
 F1, F2 and F3 switch between tabs. The keys for each tab are listed at the bottom of the screen.
 Nothing is written until you press `s`, which saves the current tab.
 
-By default it edits the same config file that niri uses: `$NIRI_CONFIG` if set, otherwise
-`~/.config/niri/config.kdl`. If niri was started with `--config`, pass the same path with
-`nirikiri --config <PATH>`.
+It edits `~/.config/niri/config.kdl`, or the file in `$NIRI_CONFIG` if that is set. If niri itself
+was started with `--config` or `NIRI_CONFIG`, pass the same path with `nirikiri --config <PATH>`:
+niri hides both from the programs it starts. The path in use is shown at the top right.
 
 The Outputs tab needs a running niri. The other tabs only need the config file.
 

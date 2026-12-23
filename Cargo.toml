@@ -13,3 +13,4 @@ niri-ipc = "25.11"
 anyhow = "1"
 dirs = "5"
 signal-hook = "0.3"
+rustix = { version = "1", features = ["event"] }

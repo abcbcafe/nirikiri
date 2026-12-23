@@ -253,9 +253,22 @@ fn shell_split(text: &str) -> Result<Vec<String>, String> {
     Ok(args)
 }
 
-/// Actions whose size argument niri only accepts as a string, even when it looks like a number.
-fn takes_size_string(action: &str) -> bool {
-    matches!(action, "set-column-width" | "set-window-width" | "set-window-height")
+/// Actions whose argument niri only accepts as a string, even when it looks like a number.
+fn takes_string(action: &str) -> bool {
+    matches!(
+        action,
+        "set-column-width"
+            | "set-window-width"
+            | "set-window-height"
+            | "set-column-display"
+            | "set-workspace-name"
+            | "set-dynamic-cast-monitor"
+            | "switch-layout"
+            | "focus-monitor"
+            | "move-window-to-monitor"
+            | "move-column-to-monitor"
+            | "move-workspace-to-monitor"
+    )
 }
 
 /// Parse `action arg name=value "quoted arg"`.
@@ -264,6 +277,11 @@ fn parse_built_in(text: &str) -> Result<BindingAction, String> {
     let (name, mut rest) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
     if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         return Err(format!("\"{name}\" is not an action name"));
+    }
+    match name {
+        "spawn" => return Err("To run a command, set the type to Run Command".into()),
+        "spawn-sh" => return Err("To run a command, set the type to Shell Command".into()),
+        _ => {}
     }
 
     let mut args = Vec::new();
@@ -306,7 +324,7 @@ fn parse_built_in(text: &str) -> Result<BindingAction, String> {
                 return Err("Misplaced quote or missing value in the action".into());
             }
             rest = &rest[end..];
-            if prop.is_none() && takes_size_string(name) {
+            if prop.is_none() && takes_string(name) {
                 ActionValue::String(word.to_string())
             } else {
                 ActionValue::from_word(word)
@@ -623,11 +641,9 @@ impl KeybindingsViewModel {
             return Err(format!("{} is already bound to {action}", eb.binding.combo));
         }
 
+        let source = target.unwrap_or(BindingSource::Added(self.changes.added.len()));
         match target {
-            None => {
-                self.changes.added.push(new);
-                self.selected_index = self.filtered_bindings().len().saturating_sub(1);
-            }
+            None => self.changes.added.push(new),
             Some(BindingSource::Added(i)) => self.changes.added[i] = new,
             Some(BindingSource::Config(i)) if self.bindings[i] == new => {
                 self.changes.modified.remove(&i);
@@ -637,7 +653,13 @@ impl KeybindingsViewModel {
             }
         }
         self.edit_mode = None;
-        self.clamp_selection();
+
+        // Keep the edited binding selected, even if it no longer matches the search.
+        let find = |vm: &Self| vm.filtered_bindings().iter().position(|eb| eb.source == source);
+        if find(self).is_none() {
+            self.clear_search();
+        }
+        self.selected_index = find(self).unwrap_or(0);
         Ok(())
     }
 
@@ -651,6 +673,15 @@ impl KeybindingsViewModel {
                 self.changes.added.remove(i);
             }
             None => {}
+        }
+        self.clamp_selection();
+    }
+
+    /// Select the binding for this combo if there is one, for after the config was read again
+    pub fn select_combo(&mut self, combo: Option<String>) {
+        let bindings = self.filtered_bindings();
+        if let Some(i) = bindings.iter().position(|eb| Some(&eb.binding.combo) == combo.as_ref()) {
+            self.selected_index = i;
         }
         self.clamp_selection();
     }
@@ -761,6 +792,9 @@ mod tests {
         assert_eq!(parse("set-column-width 50%"), "set-column-width 50%");
         // niri only takes this size as a string
         assert_eq!(parse("set-column-width 100"), "set-column-width \"100\"");
+        assert_eq!(parse("focus-monitor 1"), "focus-monitor \"1\"");
+        assert!(parse_built_in("spawn firefox").is_err());
+        assert!(parse_built_in("spawn-sh ls").is_err());
         assert!(parse_built_in("focus-workspace \"a").is_err());
         assert!(parse_built_in("focus-workspace \"a\"b").is_err());
         assert!(parse_built_in("quit =true").is_err());
