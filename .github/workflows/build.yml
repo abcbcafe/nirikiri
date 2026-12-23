@@ -8,9 +8,29 @@ on:
     branches: [master]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      # The checks against `niri validate` are skipped here, since niri is not installed.
+      - name: Test
+        run: cargo test --locked
+
   build-linux:
     runs-on: ubuntu-latest
     steps:
@@ -31,9 +51,20 @@ jobs:
           name: nirikiri-linux-x86_64
           path: target/release/nirikiri
 
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [test, build-linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: nirikiri-linux-x86_64
+
       - name: Create release
-        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: target/release/nirikiri
+          files: nirikiri
           generate_release_notes: true
