@@ -50,7 +50,7 @@ impl<'a> Widget for OutputInfoWidget<'a> {
                 ]),
                 Line::from(vec![
                     Span::styled("Scale: ", Style::default().fg(Color::Gray)),
-                    Span::styled(format!("{:.1}", output.scale), Style::default().fg(Color::White)),
+                    Span::styled(format!("{}", output.scale), Style::default().fg(Color::White)),
                 ]),
                 Line::from(vec![
                     Span::styled("Transform: ", Style::default().fg(Color::Gray)),

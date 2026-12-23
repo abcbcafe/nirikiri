@@ -1,4 +1,7 @@
+use std::collections::{BTreeMap, HashSet};
 use std::fmt;
+
+use super::TextInput;
 
 /// A color value that can be either solid or a gradient
 #[derive(Debug, Clone, PartialEq)]
@@ -11,12 +14,6 @@ pub enum ColorValue {
         relative_to: Option<String>,
         color_space: Option<String>,
     },
-}
-
-impl Default for ColorValue {
-    fn default() -> Self {
-        ColorValue::Solid("#ffffff".to_string())
-    }
 }
 
 impl fmt::Display for ColorValue {
@@ -90,115 +87,6 @@ impl fmt::Display for CenterFocusedColumn {
     }
 }
 
-/// Focus ring settings
-#[derive(Debug, Clone, PartialEq)]
-pub struct FocusRingSettings {
-    pub off: bool,
-    pub width: i32,
-    pub active_color: ColorValue,
-    pub inactive_color: ColorValue,
-    pub active_gradient: Option<ColorValue>,
-    pub inactive_gradient: Option<ColorValue>,
-}
-
-impl Default for FocusRingSettings {
-    fn default() -> Self {
-        Self {
-            off: false,
-            width: 4,
-            active_color: ColorValue::Solid("#7fc8ff".to_string()),
-            inactive_color: ColorValue::Solid("#505050".to_string()),
-            active_gradient: None,
-            inactive_gradient: None,
-        }
-    }
-}
-
-/// Border settings
-#[derive(Debug, Clone, PartialEq)]
-pub struct BorderSettings {
-    pub off: bool,
-    pub width: i32,
-    pub active_color: ColorValue,
-    pub inactive_color: ColorValue,
-    pub urgent_color: Option<ColorValue>,
-    pub active_gradient: Option<ColorValue>,
-    pub inactive_gradient: Option<ColorValue>,
-}
-
-impl Default for BorderSettings {
-    fn default() -> Self {
-        Self {
-            off: true,
-            width: 4,
-            active_color: ColorValue::Solid("#ffc87f".to_string()),
-            inactive_color: ColorValue::Solid("#505050".to_string()),
-            urgent_color: Some(ColorValue::Solid("#9b0000".to_string())),
-            active_gradient: None,
-            inactive_gradient: None,
-        }
-    }
-}
-
-/// Shadow settings
-#[derive(Debug, Clone, PartialEq)]
-pub struct ShadowSettings {
-    pub on: bool,
-    pub draw_behind_window: bool,
-    pub softness: i32,
-    pub spread: i32,
-    pub offset_x: i32,
-    pub offset_y: i32,
-    pub color: ColorValue,
-}
-
-impl Default for ShadowSettings {
-    fn default() -> Self {
-        Self {
-            on: false,
-            draw_behind_window: false,
-            softness: 30,
-            spread: 5,
-            offset_x: 0,
-            offset_y: 5,
-            color: ColorValue::Solid("#0007".to_string()),
-        }
-    }
-}
-
-/// Struts settings (outer gaps)
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct StrutsSettings {
-    pub left: Option<i32>,
-    pub right: Option<i32>,
-    pub top: Option<i32>,
-    pub bottom: Option<i32>,
-}
-
-/// All appearance settings from the layout block
-#[derive(Debug, Clone, PartialEq)]
-pub struct AppearanceSettings {
-    pub gaps: i32,
-    pub center_focused_column: CenterFocusedColumn,
-    pub focus_ring: FocusRingSettings,
-    pub border: BorderSettings,
-    pub shadow: ShadowSettings,
-    pub struts: StrutsSettings,
-}
-
-impl Default for AppearanceSettings {
-    fn default() -> Self {
-        Self {
-            gaps: 16,
-            center_focused_column: CenterFocusedColumn::default(),
-            focus_ring: FocusRingSettings::default(),
-            border: BorderSettings::default(),
-            shadow: ShadowSettings::default(),
-            struts: StrutsSettings::default(),
-        }
-    }
-}
-
 /// Sections in the appearance settings list
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AppearanceSection {
@@ -237,20 +125,20 @@ impl AppearanceSection {
                 AppearanceField::CenterFocusedColumn,
             ],
             AppearanceSection::FocusRing => &[
-                AppearanceField::FocusRingOff,
+                AppearanceField::FocusRingEnabled,
                 AppearanceField::FocusRingWidth,
                 AppearanceField::FocusRingActiveColor,
                 AppearanceField::FocusRingInactiveColor,
             ],
             AppearanceSection::Border => &[
-                AppearanceField::BorderOff,
+                AppearanceField::BorderEnabled,
                 AppearanceField::BorderWidth,
                 AppearanceField::BorderActiveColor,
                 AppearanceField::BorderInactiveColor,
                 AppearanceField::BorderUrgentColor,
             ],
             AppearanceSection::Shadow => &[
-                AppearanceField::ShadowOn,
+                AppearanceField::ShadowEnabled,
                 AppearanceField::ShadowDrawBehindWindow,
                 AppearanceField::ShadowSoftness,
                 AppearanceField::ShadowSpread,
@@ -269,24 +157,24 @@ impl AppearanceSection {
 }
 
 /// Individual fields that can be edited
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum AppearanceField {
     // General
     Gaps,
     CenterFocusedColumn,
     // Focus Ring
-    FocusRingOff,
+    FocusRingEnabled,
     FocusRingWidth,
     FocusRingActiveColor,
     FocusRingInactiveColor,
     // Border
-    BorderOff,
+    BorderEnabled,
     BorderWidth,
     BorderActiveColor,
     BorderInactiveColor,
     BorderUrgentColor,
     // Shadow
-    ShadowOn,
+    ShadowEnabled,
     ShadowDrawBehindWindow,
     ShadowSoftness,
     ShadowSpread,
@@ -301,20 +189,21 @@ pub enum AppearanceField {
 }
 
 impl AppearanceField {
+    /// The setting's name, which for most is also its name in the config
     pub fn name(&self) -> &'static str {
         match self {
             AppearanceField::Gaps => "gaps",
             AppearanceField::CenterFocusedColumn => "center-focused-column",
-            AppearanceField::FocusRingOff => "off",
+            AppearanceField::FocusRingEnabled => "enabled",
             AppearanceField::FocusRingWidth => "width",
             AppearanceField::FocusRingActiveColor => "active-color",
             AppearanceField::FocusRingInactiveColor => "inactive-color",
-            AppearanceField::BorderOff => "off",
+            AppearanceField::BorderEnabled => "enabled",
             AppearanceField::BorderWidth => "width",
             AppearanceField::BorderActiveColor => "active-color",
             AppearanceField::BorderInactiveColor => "inactive-color",
             AppearanceField::BorderUrgentColor => "urgent-color",
-            AppearanceField::ShadowOn => "on",
+            AppearanceField::ShadowEnabled => "enabled",
             AppearanceField::ShadowDrawBehindWindow => "draw-behind-window",
             AppearanceField::ShadowSoftness => "softness",
             AppearanceField::ShadowSpread => "spread",
@@ -332,16 +221,16 @@ impl AppearanceField {
         match self {
             AppearanceField::Gaps => "Gap size between windows in logical pixels",
             AppearanceField::CenterFocusedColumn => "When to center the focused column: never, always, or on-overflow",
-            AppearanceField::FocusRingOff => "Disable the focus ring entirely",
+            AppearanceField::FocusRingEnabled => "Draw a ring around the focused window (on by default)",
             AppearanceField::FocusRingWidth => "Width of the focus ring in logical pixels",
             AppearanceField::FocusRingActiveColor => "Color of the focus ring on the active monitor",
             AppearanceField::FocusRingInactiveColor => "Color of the focus ring on inactive monitors",
-            AppearanceField::BorderOff => "Disable/enable the border (off by default)",
+            AppearanceField::BorderEnabled => "Draw a border around every window (off by default)",
             AppearanceField::BorderWidth => "Width of the border in logical pixels",
             AppearanceField::BorderActiveColor => "Color of the border on the active window",
             AppearanceField::BorderInactiveColor => "Color of the border on inactive windows",
             AppearanceField::BorderUrgentColor => "Color of the border for urgent windows",
-            AppearanceField::ShadowOn => "Enable drop shadows for windows",
+            AppearanceField::ShadowEnabled => "Draw drop shadows for windows (off by default)",
             AppearanceField::ShadowDrawBehindWindow => "Draw shadow behind the window (fixes CSD corners)",
             AppearanceField::ShadowSoftness => "Shadow blur radius in logical pixels",
             AppearanceField::ShadowSpread => "Shadow expansion in logical pixels",
@@ -358,16 +247,16 @@ impl AppearanceField {
     pub fn section(&self) -> AppearanceSection {
         match self {
             AppearanceField::Gaps | AppearanceField::CenterFocusedColumn => AppearanceSection::General,
-            AppearanceField::FocusRingOff
+            AppearanceField::FocusRingEnabled
             | AppearanceField::FocusRingWidth
             | AppearanceField::FocusRingActiveColor
             | AppearanceField::FocusRingInactiveColor => AppearanceSection::FocusRing,
-            AppearanceField::BorderOff
+            AppearanceField::BorderEnabled
             | AppearanceField::BorderWidth
             | AppearanceField::BorderActiveColor
             | AppearanceField::BorderInactiveColor
             | AppearanceField::BorderUrgentColor => AppearanceSection::Border,
-            AppearanceField::ShadowOn
+            AppearanceField::ShadowEnabled
             | AppearanceField::ShadowDrawBehindWindow
             | AppearanceField::ShadowSoftness
             | AppearanceField::ShadowSpread
@@ -379,29 +268,6 @@ impl AppearanceField {
             | AppearanceField::StrutsTop
             | AppearanceField::StrutsBottom => AppearanceSection::Struts,
         }
-    }
-
-    pub fn is_boolean(&self) -> bool {
-        matches!(
-            self,
-            AppearanceField::FocusRingOff
-                | AppearanceField::BorderOff
-                | AppearanceField::ShadowOn
-                | AppearanceField::ShadowDrawBehindWindow
-        )
-    }
-
-    /// Returns true for boolean fields where `true` means "disabled/off"
-    /// (i.e., the display should be inverted)
-    pub fn is_off_semantic(&self) -> bool {
-        matches!(
-            self,
-            AppearanceField::FocusRingOff | AppearanceField::BorderOff
-        )
-    }
-
-    pub fn is_enum(&self) -> bool {
-        matches!(self, AppearanceField::CenterFocusedColumn)
     }
 
     pub fn is_color(&self) -> bool {
@@ -416,21 +282,71 @@ impl AppearanceField {
         )
     }
 
-    pub fn is_integer(&self) -> bool {
-        matches!(
-            self,
+    /// niri has no gradient for shadows
+    pub fn supports_gradient(&self) -> bool {
+        self.is_color() && *self != AppearanceField::ShadowColor
+    }
+
+    /// The values niri accepts, for fields that are numbers
+    pub fn number_range(&self) -> Option<(f64, f64)> {
+        match self {
             AppearanceField::Gaps
-                | AppearanceField::FocusRingWidth
-                | AppearanceField::BorderWidth
-                | AppearanceField::ShadowSoftness
-                | AppearanceField::ShadowSpread
-                | AppearanceField::ShadowOffsetX
-                | AppearanceField::ShadowOffsetY
-                | AppearanceField::StrutsLeft
-                | AppearanceField::StrutsRight
-                | AppearanceField::StrutsTop
-                | AppearanceField::StrutsBottom
-        )
+            | AppearanceField::FocusRingWidth
+            | AppearanceField::BorderWidth => Some((0.0, 65535.0)),
+            AppearanceField::ShadowSoftness => Some((0.0, 1024.0)),
+            AppearanceField::ShadowSpread => Some((-1024.0, 1024.0)),
+            AppearanceField::ShadowOffsetX
+            | AppearanceField::ShadowOffsetY
+            | AppearanceField::StrutsLeft
+            | AppearanceField::StrutsRight
+            | AppearanceField::StrutsTop
+            | AppearanceField::StrutsBottom => Some((-65535.0, 65535.0)),
+            _ => None,
+        }
+    }
+
+    /// What niri uses when the config does not set this field
+    pub fn default_value(&self) -> FieldValue {
+        let color = |c: &str| FieldValue::Color(ColorValue::Solid(c.to_string()));
+        match self {
+            AppearanceField::Gaps => FieldValue::Number(16.0),
+            AppearanceField::CenterFocusedColumn => FieldValue::Enum(CenterFocusedColumn::Never),
+            AppearanceField::FocusRingEnabled => FieldValue::Boolean(true),
+            AppearanceField::FocusRingWidth => FieldValue::Number(4.0),
+            AppearanceField::FocusRingActiveColor => color("#7fc8ff"),
+            AppearanceField::FocusRingInactiveColor => color("#505050"),
+            AppearanceField::BorderEnabled => FieldValue::Boolean(false),
+            AppearanceField::BorderWidth => FieldValue::Number(4.0),
+            AppearanceField::BorderActiveColor => color("#ffc87f"),
+            AppearanceField::BorderInactiveColor => color("#505050"),
+            AppearanceField::BorderUrgentColor => color("#9b0000"),
+            AppearanceField::ShadowEnabled => FieldValue::Boolean(false),
+            AppearanceField::ShadowDrawBehindWindow => FieldValue::Boolean(false),
+            AppearanceField::ShadowSoftness => FieldValue::Number(30.0),
+            AppearanceField::ShadowSpread => FieldValue::Number(5.0),
+            AppearanceField::ShadowOffsetX => FieldValue::Number(0.0),
+            AppearanceField::ShadowOffsetY => FieldValue::Number(5.0),
+            AppearanceField::ShadowColor => color("#0007"),
+            AppearanceField::StrutsLeft
+            | AppearanceField::StrutsRight
+            | AppearanceField::StrutsTop
+            | AppearanceField::StrutsBottom => FieldValue::OptionalNumber(None),
+        }
+    }
+
+    /// Parse typed text for a number field. Struts may be empty, meaning not set.
+    fn parse_number(&self, text: &str) -> Result<FieldValue, String> {
+        let text = text.trim();
+        let optional = matches!(self.default_value(), FieldValue::OptionalNumber(_));
+        if optional && text.is_empty() {
+            return Ok(FieldValue::OptionalNumber(None));
+        }
+        let (min, max) = self.number_range().ok_or("This setting is not a number")?;
+        let n: f64 = text.parse().map_err(|_| format!("\"{text}\" is not a number"))?;
+        if !(min..=max).contains(&n) {
+            return Err(format!("Must be between {min} and {max}"));
+        }
+        Ok(if optional { FieldValue::OptionalNumber(Some(n)) } else { FieldValue::Number(n) })
     }
 }
 
@@ -438,9 +354,8 @@ impl AppearanceField {
 #[derive(Debug, Clone, PartialEq)]
 pub enum FieldValue {
     Boolean(bool),
-    Integer(i32),
-    OptionalInteger(Option<i32>),
-    String(String),
+    Number(f64),
+    OptionalNumber(Option<f64>),
     Enum(CenterFocusedColumn),
     Color(ColorValue),
 }
@@ -449,31 +364,40 @@ impl fmt::Display for FieldValue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             FieldValue::Boolean(b) => write!(f, "{}", if *b { "on" } else { "off" }),
-            FieldValue::Integer(n) => write!(f, "{n}"),
-            FieldValue::OptionalInteger(opt) => match opt {
-                Some(n) => write!(f, "{n}"),
-                None => write!(f, "(not set)"),
-            },
-            FieldValue::String(s) => write!(f, "{s}"),
+            FieldValue::Number(n) | FieldValue::OptionalNumber(Some(n)) => write!(f, "{n}"),
+            FieldValue::OptionalNumber(None) => write!(f, "(not set)"),
             FieldValue::Enum(e) => write!(f, "{e}"),
             FieldValue::Color(c) => write!(f, "{c}"),
         }
     }
 }
 
-/// A single setting change
-#[derive(Debug, Clone)]
-#[allow(dead_code)] // value field is stored for potential future use (e.g., undo)
-pub struct AppearanceChange {
-    pub field: AppearanceField,
-    pub value: FieldValue,
+/// The appearance settings found in the config
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AppearanceSettings {
+    values: BTreeMap<AppearanceField, FieldValue>,
+}
+
+impl AppearanceSettings {
+    pub fn new(values: impl Iterator<Item = (AppearanceField, FieldValue)>) -> Self {
+        Self { values: values.collect() }
+    }
+
+    /// The value from the config, or niri's default
+    pub fn get(&self, field: AppearanceField) -> FieldValue {
+        self.values.get(&field).cloned().unwrap_or_else(|| field.default_value())
+    }
+
+    /// Whether the config sets this field
+    pub fn is_set(&self, field: AppearanceField) -> bool {
+        self.values.contains_key(&field)
+    }
 }
 
 /// Which field is focused in a color/gradient editor
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ColorEditField {
-    #[default]
-    ColorType,  // Solid vs Gradient selector
+    ColorType, // Solid vs Gradient selector
     SolidColor,
     GradientFrom,
     GradientTo,
@@ -481,316 +405,160 @@ pub enum ColorEditField {
     GradientRelativeTo,
 }
 
-impl ColorEditField {
-    #[allow(dead_code)]
-    pub fn next(&self) -> Self {
-        match self {
-            ColorEditField::ColorType => ColorEditField::SolidColor,
-            ColorEditField::SolidColor => ColorEditField::ColorType,
-            ColorEditField::GradientFrom => ColorEditField::GradientTo,
-            ColorEditField::GradientTo => ColorEditField::GradientAngle,
-            ColorEditField::GradientAngle => ColorEditField::GradientRelativeTo,
-            ColorEditField::GradientRelativeTo => ColorEditField::GradientFrom,
-        }
-    }
-
-    #[allow(dead_code)]
-    pub fn prev(&self) -> Self {
-        match self {
-            ColorEditField::ColorType => ColorEditField::SolidColor,
-            ColorEditField::SolidColor => ColorEditField::ColorType,
-            ColorEditField::GradientFrom => ColorEditField::GradientRelativeTo,
-            ColorEditField::GradientTo => ColorEditField::GradientFrom,
-            ColorEditField::GradientAngle => ColorEditField::GradientTo,
-            ColorEditField::GradientRelativeTo => ColorEditField::GradientAngle,
-        }
-    }
-
-    pub fn next_for_mode(&self, is_gradient: bool) -> Self {
-        if is_gradient {
-            match self {
-                ColorEditField::ColorType => ColorEditField::GradientFrom,
-                ColorEditField::GradientFrom => ColorEditField::GradientTo,
-                ColorEditField::GradientTo => ColorEditField::GradientAngle,
-                ColorEditField::GradientAngle => ColorEditField::GradientRelativeTo,
-                ColorEditField::GradientRelativeTo => ColorEditField::ColorType,
-                _ => ColorEditField::GradientFrom,
-            }
-        } else {
-            match self {
-                ColorEditField::ColorType => ColorEditField::SolidColor,
-                ColorEditField::SolidColor => ColorEditField::ColorType,
-                _ => ColorEditField::SolidColor,
-            }
-        }
-    }
-
-    pub fn prev_for_mode(&self, is_gradient: bool) -> Self {
-        if is_gradient {
-            match self {
-                ColorEditField::ColorType => ColorEditField::GradientRelativeTo,
-                ColorEditField::GradientFrom => ColorEditField::ColorType,
-                ColorEditField::GradientTo => ColorEditField::GradientFrom,
-                ColorEditField::GradientAngle => ColorEditField::GradientTo,
-                ColorEditField::GradientRelativeTo => ColorEditField::GradientAngle,
-                _ => ColorEditField::GradientFrom,
-            }
-        } else {
-            match self {
-                ColorEditField::ColorType => ColorEditField::SolidColor,
-                ColorEditField::SolidColor => ColorEditField::ColorType,
-                _ => ColorEditField::SolidColor,
-            }
-        }
-    }
-}
-
 /// State for editing a color (solid or gradient)
 #[derive(Debug, Clone)]
 pub struct ColorEditState {
     pub is_gradient: bool,
+    allow_gradient: bool,
     pub focused_field: ColorEditField,
-    // Solid color
-    pub solid_color: String,
-    pub solid_cursor: usize,
-    // Gradient fields
-    pub gradient_from: String,
-    pub gradient_from_cursor: usize,
-    pub gradient_to: String,
-    pub gradient_to_cursor: usize,
-    pub gradient_angle: String,
-    pub gradient_angle_cursor: usize,
-    pub gradient_relative_to: String, // "window" or "workspace-view"
+    pub solid: TextInput,
+    pub from: TextInput,
+    pub to: TextInput,
+    pub angle: TextInput,
+    pub relative_to_workspace: bool,
+    /// Not editable here, but kept
+    color_space: Option<String>,
 }
 
 impl ColorEditState {
-    pub fn from_solid(color: &str) -> Self {
-        let len = color.len();
-        Self {
+    pub fn new(color: &ColorValue, allow_gradient: bool) -> Self {
+        let mut state = Self {
             is_gradient: false,
+            allow_gradient,
             focused_field: ColorEditField::SolidColor,
-            solid_color: color.to_string(),
-            solid_cursor: len,
-            gradient_from: String::new(),
-            gradient_from_cursor: 0,
-            gradient_to: String::new(),
-            gradient_to_cursor: 0,
-            gradient_angle: String::new(),
-            gradient_angle_cursor: 0,
-            gradient_relative_to: "window".to_string(),
-        }
-    }
-
-    pub fn from_gradient(from: &str, to: &str, angle: Option<i32>, relative_to: Option<&str>) -> Self {
-        let angle_str = angle.map(|a| a.to_string()).unwrap_or_default();
-        let angle_cursor = angle_str.len();
-        Self {
-            is_gradient: true,
-            focused_field: ColorEditField::GradientFrom,
-            solid_color: String::new(),
-            solid_cursor: 0,
-            gradient_from: from.to_string(),
-            gradient_from_cursor: from.len(),
-            gradient_to: to.to_string(),
-            gradient_to_cursor: to.len(),
-            gradient_angle: angle_str,
-            gradient_angle_cursor: angle_cursor,
-            gradient_relative_to: relative_to.unwrap_or("window").to_string(),
-        }
-    }
-
-    pub fn toggle_type(&mut self) {
-        self.is_gradient = !self.is_gradient;
-        if self.is_gradient {
-            self.focused_field = ColorEditField::GradientFrom;
-            // Copy solid color to gradient from if empty
-            if self.gradient_from.is_empty() && !self.solid_color.is_empty() {
-                self.gradient_from = self.solid_color.clone();
-                self.gradient_from_cursor = self.gradient_from.len();
-            }
-        } else {
-            self.focused_field = ColorEditField::SolidColor;
-            // Copy gradient from to solid if empty
-            if self.solid_color.is_empty() && !self.gradient_from.is_empty() {
-                self.solid_color = self.gradient_from.clone();
-                self.solid_cursor = self.solid_color.len();
-            }
-        }
-    }
-
-    pub fn cycle_relative_to(&mut self) {
-        self.gradient_relative_to = if self.gradient_relative_to == "window" {
-            "workspace-view".to_string()
-        } else {
-            "window".to_string()
+            solid: TextInput::default(),
+            from: TextInput::default(),
+            to: TextInput::default(),
+            angle: TextInput::default(),
+            relative_to_workspace: false,
+            color_space: None,
         };
+        match color {
+            ColorValue::Solid(color) => state.solid = TextInput::new(&**color),
+            ColorValue::Gradient { from, to, angle, relative_to, color_space } => {
+                state.is_gradient = true;
+                state.focused_field = ColorEditField::GradientFrom;
+                state.from = TextInput::new(&**from);
+                state.to = TextInput::new(&**to);
+                state.angle = TextInput::new(angle.map(|a| a.to_string()).unwrap_or_default());
+                state.relative_to_workspace = relative_to.as_deref() == Some("workspace-view");
+                state.color_space = color_space.clone();
+            }
+        }
+        state
     }
 
-    fn current_text_mut(&mut self) -> Option<(&mut String, &mut usize)> {
+    pub fn allows_gradient(&self) -> bool {
+        self.allow_gradient
+    }
+
+    fn fields(&self) -> &'static [ColorEditField] {
+        use ColorEditField::*;
+        match (self.is_gradient, self.allow_gradient) {
+            (true, _) => &[ColorType, GradientFrom, GradientTo, GradientAngle, GradientRelativeTo],
+            (false, true) => &[ColorType, SolidColor],
+            (false, false) => &[SolidColor],
+        }
+    }
+
+    pub fn focus_next(&mut self, forward: bool) {
+        let fields = self.fields();
+        let current = fields.iter().position(|f| *f == self.focused_field).unwrap_or(0);
+        let step = if forward { 1 } else { fields.len() - 1 };
+        self.focused_field = fields[(current + step) % fields.len()];
+    }
+
+    pub fn focused_input(&mut self) -> Option<&mut TextInput> {
         match self.focused_field {
-            ColorEditField::SolidColor => Some((&mut self.solid_color, &mut self.solid_cursor)),
-            ColorEditField::GradientFrom => Some((&mut self.gradient_from, &mut self.gradient_from_cursor)),
-            ColorEditField::GradientTo => Some((&mut self.gradient_to, &mut self.gradient_to_cursor)),
-            ColorEditField::GradientAngle => Some((&mut self.gradient_angle, &mut self.gradient_angle_cursor)),
-            _ => None,
+            ColorEditField::SolidColor => Some(&mut self.solid),
+            ColorEditField::GradientFrom => Some(&mut self.from),
+            ColorEditField::GradientTo => Some(&mut self.to),
+            ColorEditField::GradientAngle => Some(&mut self.angle),
+            ColorEditField::ColorType | ColorEditField::GradientRelativeTo => None,
         }
     }
 
-    pub fn insert_char(&mut self, c: char) {
-        if let Some((text, cursor)) = self.current_text_mut() {
-            text.insert(*cursor, c);
-            *cursor += 1;
-        }
-    }
-
-    pub fn delete_char(&mut self) {
-        if let Some((text, cursor)) = self.current_text_mut() {
-            if *cursor > 0 {
-                *cursor -= 1;
-                text.remove(*cursor);
+    /// Change the focused field, if it is a choice rather than text
+    pub fn cycle_choice(&mut self) {
+        match self.focused_field {
+            ColorEditField::ColorType if self.allow_gradient => {
+                self.is_gradient = !self.is_gradient;
+                // Start from the color that was there
+                if self.is_gradient && self.from.is_empty() {
+                    self.from = TextInput::new(self.solid.text());
+                } else if !self.is_gradient && self.solid.is_empty() {
+                    self.solid = TextInput::new(self.from.text());
+                }
             }
-        }
-    }
-
-    pub fn cursor_left(&mut self) {
-        if let Some((_, cursor)) = self.current_text_mut() {
-            *cursor = cursor.saturating_sub(1);
-        }
-    }
-
-    pub fn cursor_right(&mut self) {
-        if let Some((text, cursor)) = self.current_text_mut() {
-            *cursor = (*cursor + 1).min(text.len());
-        }
-    }
-
-    pub fn to_color_value(&self) -> Option<ColorValue> {
-        if self.is_gradient {
-            if self.gradient_from.is_empty() || self.gradient_to.is_empty() {
-                return None;
+            ColorEditField::GradientRelativeTo => {
+                self.relative_to_workspace = !self.relative_to_workspace;
             }
-            let angle = self.gradient_angle.parse::<i32>().ok();
-            let relative_to = if self.gradient_relative_to == "window" {
-                None
-            } else {
-                Some(self.gradient_relative_to.clone())
-            };
-            Some(ColorValue::Gradient {
-                from: self.gradient_from.clone(),
-                to: self.gradient_to.clone(),
-                angle,
-                relative_to,
-                color_space: None, // Could add this later
-            })
-        } else {
-            if self.solid_color.is_empty() {
-                return None;
-            }
-            Some(ColorValue::Solid(self.solid_color.clone()))
+            _ => {}
         }
     }
+
+    pub fn to_color_value(&self) -> Result<ColorValue, String> {
+        if !self.is_gradient {
+            return Ok(ColorValue::Solid(check_color(&self.solid)?));
+        }
+        let angle = match self.angle.text().trim() {
+            "" => None,
+            text => Some(
+                text.parse::<i16>()
+                    .map_err(|_| "The angle must be a whole number of degrees".to_string())?
+                    .into(),
+            ),
+        };
+        Ok(ColorValue::Gradient {
+            from: check_color(&self.from)?,
+            to: check_color(&self.to)?,
+            angle,
+            relative_to: self.relative_to_workspace.then(|| "workspace-view".to_string()),
+            color_space: self.color_space.clone(),
+        })
+    }
+}
+
+/// Catch mistyped hex colors early. Other CSS colors are left for niri to check on save.
+fn check_color(input: &TextInput) -> Result<String, String> {
+    let color = input.text().trim();
+    if color.is_empty() {
+        return Err("A color is required, e.g. #7fc8ff".into());
+    }
+    if let Some(hex) = color.strip_prefix('#') {
+        let valid = matches!(hex.len(), 3 | 4 | 6 | 8) && hex.chars().all(|c| c.is_ascii_hexdigit());
+        if !valid {
+            return Err(format!("{color} is not a valid color, e.g. #7fc8ff"));
+        }
+    }
+    Ok(color.to_string())
+}
+
+/// What an open edit dialog contains
+#[derive(Debug, Clone)]
+pub enum AppearanceEditor {
+    Number(TextInput),
+    Color(ColorEditState),
 }
 
 /// State for editing an appearance setting
 #[derive(Debug, Clone)]
 pub struct AppearanceEditMode {
     pub field: AppearanceField,
-    // For simple values (integers, strings)
-    pub value: String,
-    pub cursor: usize,
-    // For color editing
-    pub color_state: Option<ColorEditState>,
+    pub editor: AppearanceEditor,
 }
 
 impl AppearanceEditMode {
-    pub fn new(field: AppearanceField, initial_value: &str) -> Self {
-        let cursor = initial_value.len();
-        Self {
-            field,
-            value: initial_value.to_string(),
-            cursor,
-            color_state: None,
-        }
-    }
-
-    pub fn new_color(field: AppearanceField, color: &ColorValue) -> Self {
-        let color_state = match color {
-            ColorValue::Solid(c) => ColorEditState::from_solid(c),
-            ColorValue::Gradient { from, to, angle, relative_to, .. } => {
-                ColorEditState::from_gradient(from, to, *angle, relative_to.as_deref())
-            }
-        };
-        Self {
-            field,
-            value: String::new(),
-            cursor: 0,
-            color_state: Some(color_state),
-        }
-    }
-
-    pub fn insert_char(&mut self, c: char) {
-        if let Some(ref mut cs) = self.color_state {
-            cs.insert_char(c);
-        } else {
-            self.value.insert(self.cursor, c);
-            self.cursor += 1;
-        }
-    }
-
-    pub fn delete_char(&mut self) {
-        if let Some(ref mut cs) = self.color_state {
-            cs.delete_char();
-        } else if self.cursor > 0 {
-            self.cursor -= 1;
-            self.value.remove(self.cursor);
-        }
-    }
-
-    pub fn cursor_left(&mut self) {
-        if let Some(ref mut cs) = self.color_state {
-            cs.cursor_left();
-        } else {
-            self.cursor = self.cursor.saturating_sub(1);
-        }
-    }
-
-    pub fn cursor_right(&mut self) {
-        if let Some(ref mut cs) = self.color_state {
-            cs.cursor_right();
-        } else {
-            self.cursor = (self.cursor + 1).min(self.value.len());
-        }
-    }
-
-    pub fn cursor_home(&mut self) {
-        self.cursor = 0;
-        if let Some(ref mut cs) = self.color_state {
-            match cs.focused_field {
-                ColorEditField::SolidColor => cs.solid_cursor = 0,
-                ColorEditField::GradientFrom => cs.gradient_from_cursor = 0,
-                ColorEditField::GradientTo => cs.gradient_to_cursor = 0,
-                ColorEditField::GradientAngle => cs.gradient_angle_cursor = 0,
-                _ => {}
-            }
-        }
-    }
-
-    pub fn cursor_end(&mut self) {
-        self.cursor = self.value.len();
-        if let Some(ref mut cs) = self.color_state {
-            match cs.focused_field {
-                ColorEditField::SolidColor => cs.solid_cursor = cs.solid_color.len(),
-                ColorEditField::GradientFrom => cs.gradient_from_cursor = cs.gradient_from.len(),
-                ColorEditField::GradientTo => cs.gradient_to_cursor = cs.gradient_to.len(),
-                ColorEditField::GradientAngle => cs.gradient_angle_cursor = cs.gradient_angle.len(),
-                _ => {}
-            }
+    pub fn focused_input(&mut self) -> Option<&mut TextInput> {
+        match &mut self.editor {
+            AppearanceEditor::Number(input) => Some(input),
+            AppearanceEditor::Color(color) => color.focused_input(),
         }
     }
 }
 
 /// A list item in the appearance settings list
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum AppearanceListItem {
     SectionHeader(AppearanceSection),
     Field(AppearanceField),
@@ -799,37 +567,24 @@ pub enum AppearanceListItem {
 /// View model for the appearance category
 #[derive(Debug, Default)]
 pub struct AppearanceViewModel {
+    /// As in the config
     pub settings: AppearanceSettings,
-    pub original_settings: AppearanceSettings,
+    /// Unsaved changes
+    pub changes: BTreeMap<AppearanceField, FieldValue>,
     pub selected_index: usize,
     pub scroll_offset: usize,
-    pub collapsed_sections: std::collections::HashSet<AppearanceSection>,
-    pub pending_changes: Vec<AppearanceChange>,
+    pub collapsed_sections: HashSet<AppearanceSection>,
     pub edit_mode: Option<AppearanceEditMode>,
 }
 
 impl AppearanceViewModel {
-    pub fn new(settings: AppearanceSettings) -> Self {
-        Self {
-            original_settings: settings.clone(),
-            settings,
-            selected_index: 0,
-            scroll_offset: 0,
-            collapsed_sections: std::collections::HashSet::new(),
-            pending_changes: Vec::new(),
-            edit_mode: None,
-        }
-    }
-
     /// Get the list of visible items (respecting collapsed sections)
     pub fn visible_items(&self) -> Vec<AppearanceListItem> {
         let mut items = Vec::new();
         for section in AppearanceSection::all() {
             items.push(AppearanceListItem::SectionHeader(*section));
             if !self.collapsed_sections.contains(section) {
-                for field in section.fields() {
-                    items.push(AppearanceListItem::Field(*field));
-                }
+                items.extend(section.fields().iter().map(|f| AppearanceListItem::Field(*f)));
             }
         }
         items
@@ -837,172 +592,129 @@ impl AppearanceViewModel {
 
     /// Get the currently selected item
     pub fn selected_item(&self) -> Option<AppearanceListItem> {
-        self.visible_items().get(self.selected_index).cloned()
+        self.visible_items().get(self.selected_index).copied()
+    }
+
+    pub fn selected_field(&self) -> Option<AppearanceField> {
+        match self.selected_item()? {
+            AppearanceListItem::Field(field) => Some(field),
+            AppearanceListItem::SectionHeader(_) => None,
+        }
     }
 
     /// Select next item
     pub fn select_next(&mut self) {
-        let count = self.visible_items().len();
-        if count > 0 {
-            self.selected_index = (self.selected_index + 1) % count;
-        }
+        self.selected_index = (self.selected_index + 1) % self.visible_items().len();
     }
 
     /// Select previous item
     pub fn select_prev(&mut self) {
         let count = self.visible_items().len();
-        if count > 0 {
-            if self.selected_index == 0 {
-                self.selected_index = count - 1;
-            } else {
-                self.selected_index -= 1;
-            }
-        }
-    }
-
-    /// Toggle section collapsed state
-    pub fn toggle_section(&mut self, section: AppearanceSection) {
-        if self.collapsed_sections.contains(&section) {
-            self.collapsed_sections.remove(&section);
-        } else {
-            self.collapsed_sections.insert(section);
-        }
+        self.selected_index = (self.selected_index + count - 1) % count;
     }
 
     /// Toggle the selected section if it's a section header
     pub fn toggle_selected_section(&mut self) {
         if let Some(AppearanceListItem::SectionHeader(section)) = self.selected_item() {
-            self.toggle_section(section);
+            if !self.collapsed_sections.remove(&section) {
+                self.collapsed_sections.insert(section);
+            }
         }
     }
 
     /// Update scroll offset for visible area
     pub fn update_scroll(&mut self, visible_height: usize) {
-        if visible_height == 0 {
-            return;
-        }
-        if self.selected_index < self.scroll_offset {
-            self.scroll_offset = self.selected_index;
-        } else if self.selected_index >= self.scroll_offset + visible_height {
-            self.scroll_offset = self.selected_index - visible_height + 1;
-        }
+        self.scroll_offset =
+            super::scroll_to(self.scroll_offset, self.selected_index, visible_height);
     }
 
     /// Check if there are pending changes
     pub fn has_pending_changes(&self) -> bool {
-        !self.pending_changes.is_empty()
+        !self.changes.is_empty()
     }
 
-    /// Get the current value for a field
-    pub fn get_field_value(&self, field: AppearanceField) -> FieldValue {
-        match field {
-            AppearanceField::Gaps => FieldValue::Integer(self.settings.gaps),
-            AppearanceField::CenterFocusedColumn => FieldValue::Enum(self.settings.center_focused_column),
-            AppearanceField::FocusRingOff => FieldValue::Boolean(self.settings.focus_ring.off),
-            AppearanceField::FocusRingWidth => FieldValue::Integer(self.settings.focus_ring.width),
-            AppearanceField::FocusRingActiveColor => FieldValue::Color(self.settings.focus_ring.active_color.clone()),
-            AppearanceField::FocusRingInactiveColor => FieldValue::Color(self.settings.focus_ring.inactive_color.clone()),
-            AppearanceField::BorderOff => FieldValue::Boolean(self.settings.border.off),
-            AppearanceField::BorderWidth => FieldValue::Integer(self.settings.border.width),
-            AppearanceField::BorderActiveColor => FieldValue::Color(self.settings.border.active_color.clone()),
-            AppearanceField::BorderInactiveColor => FieldValue::Color(self.settings.border.inactive_color.clone()),
-            AppearanceField::BorderUrgentColor => {
-                match &self.settings.border.urgent_color {
-                    Some(c) => FieldValue::Color(c.clone()),
-                    None => FieldValue::String("(not set)".to_string()),
-                }
-            }
-            AppearanceField::ShadowOn => FieldValue::Boolean(self.settings.shadow.on),
-            AppearanceField::ShadowDrawBehindWindow => FieldValue::Boolean(self.settings.shadow.draw_behind_window),
-            AppearanceField::ShadowSoftness => FieldValue::Integer(self.settings.shadow.softness),
-            AppearanceField::ShadowSpread => FieldValue::Integer(self.settings.shadow.spread),
-            AppearanceField::ShadowOffsetX => FieldValue::Integer(self.settings.shadow.offset_x),
-            AppearanceField::ShadowOffsetY => FieldValue::Integer(self.settings.shadow.offset_y),
-            AppearanceField::ShadowColor => FieldValue::Color(self.settings.shadow.color.clone()),
-            AppearanceField::StrutsLeft => FieldValue::OptionalInteger(self.settings.struts.left),
-            AppearanceField::StrutsRight => FieldValue::OptionalInteger(self.settings.struts.right),
-            AppearanceField::StrutsTop => FieldValue::OptionalInteger(self.settings.struts.top),
-            AppearanceField::StrutsBottom => FieldValue::OptionalInteger(self.settings.struts.bottom),
-        }
+    /// Get the current value for a field, including unsaved changes
+    pub fn value(&self, field: AppearanceField) -> FieldValue {
+        self.changes.get(&field).cloned().unwrap_or_else(|| self.settings.get(field))
     }
 
-    /// Set a field value and track the change
-    pub fn set_field_value(&mut self, field: AppearanceField, value: FieldValue) {
-        match (field, &value) {
-            (AppearanceField::Gaps, FieldValue::Integer(n)) => self.settings.gaps = *n,
-            (AppearanceField::CenterFocusedColumn, FieldValue::Enum(e)) => self.settings.center_focused_column = *e,
-            (AppearanceField::FocusRingOff, FieldValue::Boolean(b)) => self.settings.focus_ring.off = *b,
-            (AppearanceField::FocusRingWidth, FieldValue::Integer(n)) => self.settings.focus_ring.width = *n,
-            (AppearanceField::FocusRingActiveColor, FieldValue::Color(c)) => self.settings.focus_ring.active_color = c.clone(),
-            (AppearanceField::FocusRingInactiveColor, FieldValue::Color(c)) => self.settings.focus_ring.inactive_color = c.clone(),
-            (AppearanceField::BorderOff, FieldValue::Boolean(b)) => self.settings.border.off = *b,
-            (AppearanceField::BorderWidth, FieldValue::Integer(n)) => self.settings.border.width = *n,
-            (AppearanceField::BorderActiveColor, FieldValue::Color(c)) => self.settings.border.active_color = c.clone(),
-            (AppearanceField::BorderInactiveColor, FieldValue::Color(c)) => self.settings.border.inactive_color = c.clone(),
-            (AppearanceField::BorderUrgentColor, FieldValue::Color(c)) => self.settings.border.urgent_color = Some(c.clone()),
-            (AppearanceField::ShadowOn, FieldValue::Boolean(b)) => self.settings.shadow.on = *b,
-            (AppearanceField::ShadowDrawBehindWindow, FieldValue::Boolean(b)) => self.settings.shadow.draw_behind_window = *b,
-            (AppearanceField::ShadowSoftness, FieldValue::Integer(n)) => self.settings.shadow.softness = *n,
-            (AppearanceField::ShadowSpread, FieldValue::Integer(n)) => self.settings.shadow.spread = *n,
-            (AppearanceField::ShadowOffsetX, FieldValue::Integer(n)) => self.settings.shadow.offset_x = *n,
-            (AppearanceField::ShadowOffsetY, FieldValue::Integer(n)) => self.settings.shadow.offset_y = *n,
-            (AppearanceField::ShadowColor, FieldValue::Color(c)) => self.settings.shadow.color = c.clone(),
-            (AppearanceField::StrutsLeft, FieldValue::OptionalInteger(opt)) => self.settings.struts.left = *opt,
-            (AppearanceField::StrutsRight, FieldValue::OptionalInteger(opt)) => self.settings.struts.right = *opt,
-            (AppearanceField::StrutsTop, FieldValue::OptionalInteger(opt)) => self.settings.struts.top = *opt,
-            (AppearanceField::StrutsBottom, FieldValue::OptionalInteger(opt)) => self.settings.struts.bottom = *opt,
-            _ => return,
+    fn set(&mut self, field: AppearanceField, value: FieldValue) {
+        if value == self.settings.get(field) {
+            self.changes.remove(&field);
+        } else {
+            self.changes.insert(field, value);
         }
-
-        // Remove any existing change for this field and add the new one
-        self.pending_changes.retain(|c| c.field != field);
-        self.pending_changes.push(AppearanceChange { field, value });
     }
 
     /// Check if a field has been modified
     pub fn is_field_modified(&self, field: AppearanceField) -> bool {
-        self.pending_changes.iter().any(|c| c.field == field)
+        self.changes.contains_key(&field)
     }
 
-    /// Toggle a boolean field
-    pub fn toggle_boolean(&mut self, field: AppearanceField) {
-        if let FieldValue::Boolean(current) = self.get_field_value(field) {
-            self.set_field_value(field, FieldValue::Boolean(!current));
+    /// Change the selected switch or choice. Does nothing on other fields.
+    pub fn cycle_selected(&mut self, forward: bool) {
+        if let Some(field) = self.selected_field() {
+            match self.value(field) {
+                FieldValue::Boolean(b) => self.set(field, FieldValue::Boolean(!b)),
+                FieldValue::Enum(e) => {
+                    self.set(field, FieldValue::Enum(if forward { e.next() } else { e.prev() }));
+                }
+                _ => {}
+            }
         }
     }
 
-    /// Increment an integer field
-    pub fn increment_field(&mut self, field: AppearanceField, amount: i32) {
-        match self.get_field_value(field) {
-            FieldValue::Integer(n) => {
-                self.set_field_value(field, FieldValue::Integer(n + amount));
+    /// Add to the selected number, within what niri accepts
+    pub fn adjust_selected(&mut self, amount: f64) {
+        let Some(field) = self.selected_field() else {
+            return;
+        };
+        let Some((min, max)) = field.number_range() else {
+            return;
+        };
+        match self.value(field) {
+            FieldValue::Number(n) => {
+                self.set(field, FieldValue::Number((n + amount).clamp(min, max)));
             }
-            FieldValue::OptionalInteger(opt) => {
-                let new_val = opt.unwrap_or(0) + amount;
-                self.set_field_value(field, FieldValue::OptionalInteger(Some(new_val)));
+            FieldValue::OptionalNumber(n) => {
+                let n = (n.unwrap_or(0.0) + amount).clamp(min, max);
+                self.set(field, FieldValue::OptionalNumber(Some(n)));
             }
             _ => {}
         }
     }
 
-    /// Cycle an enum field
-    pub fn cycle_enum(&mut self, field: AppearanceField, forward: bool) {
-        if let FieldValue::Enum(current) = self.get_field_value(field) {
-            let new_val = if forward { current.next() } else { current.prev() };
-            self.set_field_value(field, FieldValue::Enum(new_val));
-        }
+    /// Open the edit dialog for the selected field, or change it directly if it is a choice
+    pub fn start_edit(&mut self) {
+        let Some(field) = self.selected_field() else {
+            return self.toggle_selected_section();
+        };
+        let editor = match self.value(field) {
+            FieldValue::Boolean(_) | FieldValue::Enum(_) => return self.cycle_selected(true),
+            FieldValue::OptionalNumber(None) => AppearanceEditor::Number(TextInput::default()),
+            FieldValue::Number(n) | FieldValue::OptionalNumber(Some(n)) => {
+                AppearanceEditor::Number(TextInput::new(n.to_string()))
+            }
+            FieldValue::Color(color) => {
+                AppearanceEditor::Color(ColorEditState::new(&color, field.supports_gradient()))
+            }
+        };
+        self.edit_mode = Some(AppearanceEditMode { field, editor });
     }
 
-    /// Clear pending changes and reset to original
-    pub fn reset_changes(&mut self) {
-        self.settings = self.original_settings.clone();
-        self.pending_changes.clear();
-    }
-
-    /// Apply pending changes to original (after save)
-    pub fn apply_changes(&mut self) {
-        self.original_settings = self.settings.clone();
-        self.pending_changes.clear();
+    /// Turn the open edit dialog into a pending change. The dialog stays open on errors.
+    pub fn confirm_edit(&mut self) -> Result<(), String> {
+        let Some(edit) = &self.edit_mode else {
+            return Ok(());
+        };
+        let field = edit.field;
+        let value = match &edit.editor {
+            AppearanceEditor::Number(input) => field.parse_number(input.text())?,
+            AppearanceEditor::Color(color) => FieldValue::Color(color.to_color_value()?),
+        };
+        self.set(field, value);
+        self.edit_mode = None;
+        Ok(())
     }
 }
 
@@ -1010,52 +722,90 @@ impl AppearanceViewModel {
 mod tests {
     use super::*;
 
-    #[test]
-    fn test_color_value_display() {
-        assert_eq!(ColorValue::Solid("#ff0000".to_string()).to_string(), "#ff0000");
+    fn view(field: AppearanceField) -> AppearanceViewModel {
+        let mut vm = AppearanceViewModel::default();
+        let item = AppearanceListItem::Field(field);
+        vm.selected_index = vm.visible_items().iter().position(|i| *i == item).unwrap();
+        vm
+    }
 
+    fn typed(field: AppearanceField, text: &str) -> Result<FieldValue, String> {
+        let mut vm = view(field);
+        vm.edit_mode = Some(AppearanceEditMode {
+            field,
+            editor: AppearanceEditor::Number(TextInput::new(text)),
+        });
+        vm.confirm_edit().map(|()| vm.value(field))
+    }
+
+    #[test]
+    fn collapsing_a_section_hides_its_fields() {
+        let mut vm = AppearanceViewModel::default();
+        let count = vm.visible_items().len();
+        vm.toggle_selected_section();
+        assert_eq!(vm.visible_items().len(), count - AppearanceSection::General.fields().len());
+        vm.toggle_selected_section();
+        assert_eq!(vm.visible_items().len(), count);
+    }
+
+    #[test]
+    fn typed_numbers_are_checked() {
+        use AppearanceField::*;
+        assert_eq!(typed(Gaps, " 12.5 "), Ok(FieldValue::Number(12.5)));
+        assert_eq!(typed(StrutsLeft, "-8"), Ok(FieldValue::OptionalNumber(Some(-8.0))));
+        assert_eq!(typed(StrutsLeft, ""), Ok(FieldValue::OptionalNumber(None)));
+        for (field, text) in
+            [(Gaps, "-1"), (Gaps, ""), (Gaps, "NaN"), (Gaps, "inf"), (ShadowSoftness, "1025")]
+        {
+            assert!(typed(field, text).is_err(), "{field:?} {text}");
+        }
+    }
+
+    #[test]
+    fn adjusting_stays_in_range_and_undoes_itself() {
+        let mut vm = view(AppearanceField::Gaps);
+        vm.adjust_selected(1.0);
+        assert_eq!(vm.value(AppearanceField::Gaps), FieldValue::Number(17.0));
+        vm.adjust_selected(-1.0);
+        assert!(!vm.has_pending_changes());
+        vm.adjust_selected(-100.0);
+        assert_eq!(vm.value(AppearanceField::Gaps), FieldValue::Number(0.0));
+    }
+
+    #[test]
+    fn unchanged_gradients_stay_the_same() {
         let gradient = ColorValue::Gradient {
-            from: "#ff0000".to_string(),
-            to: "#00ff00".to_string(),
+            from: "#f00".into(),
+            to: "rgb(0 255 0)".into(),
             angle: Some(45),
-            relative_to: None,
-            color_space: None,
+            relative_to: Some("workspace-view".into()),
+            color_space: Some("oklch longer hue".into()),
         };
-        assert!(gradient.to_string().contains("from=#ff0000"));
-        assert!(gradient.to_string().contains("to=#00ff00"));
-        assert!(gradient.to_string().contains("angle=45"));
+        assert_eq!(ColorEditState::new(&gradient, true).to_color_value(), Ok(gradient));
     }
 
     #[test]
-    fn test_center_focused_column_cycle() {
-        let val = CenterFocusedColumn::Never;
-        assert_eq!(val.next(), CenterFocusedColumn::Always);
-        assert_eq!(val.next().next(), CenterFocusedColumn::OnOverflow);
-        assert_eq!(val.next().next().next(), CenterFocusedColumn::Never);
+    fn shadows_offer_no_gradient() {
+        let mut vm = view(AppearanceField::ShadowColor);
+        vm.start_edit();
+        let Some(AppearanceEditMode { editor: AppearanceEditor::Color(state), .. }) =
+            &mut vm.edit_mode
+        else {
+            panic!("expected a color editor");
+        };
+        state.focus_next(true);
+        state.cycle_choice();
+        assert_eq!(state.focused_field, ColorEditField::SolidColor);
+        assert!(!state.is_gradient);
     }
 
     #[test]
-    fn test_view_model_visible_items() {
-        let vm = AppearanceViewModel::new(AppearanceSettings::default());
-        let items = vm.visible_items();
-
-        // Should have section headers and their fields
-        assert!(!items.is_empty());
-        assert!(matches!(items[0], AppearanceListItem::SectionHeader(AppearanceSection::General)));
-    }
-
-    #[test]
-    fn test_view_model_toggle_section() {
-        let mut vm = AppearanceViewModel::new(AppearanceSettings::default());
-        let initial_count = vm.visible_items().len();
-
-        vm.toggle_section(AppearanceSection::General);
-        let collapsed_count = vm.visible_items().len();
-
-        // Should have fewer items when a section is collapsed
-        assert!(collapsed_count < initial_count);
-
-        vm.toggle_section(AppearanceSection::General);
-        assert_eq!(vm.visible_items().len(), initial_count);
+    fn mistyped_colors_are_refused() {
+        for bad in ["", "#12", "#ggg", "#1234567"] {
+            assert!(check_color(&TextInput::new(bad)).is_err(), "{bad}");
+        }
+        for good in ["#abc", "#AABBCCDD", "red", "rgba(0, 0, 0, 0.5)"] {
+            assert!(check_color(&TextInput::new(good)).is_ok(), "{good}");
+        }
     }
 }

@@ -5,62 +5,55 @@ use ratatui::{
     widgets::Widget,
 };
 
+use super::draw::{put, width, DIM};
 use crate::category::Category;
 
 /// Tab bar showing available settings categories with function key shortcuts
-pub struct TabBarWidget {
-    current: Category,
+pub struct TabBarWidget<'a> {
+    pub current: Category,
+    /// Categories to mark as having unsaved changes
+    pub unsaved: &'a [Category],
+    /// The config file being edited
+    pub path: &'a str,
 }
 
-impl TabBarWidget {
-    pub fn new(current: Category) -> Self {
-        Self { current }
-    }
-}
-
-impl Widget for TabBarWidget {
+impl Widget for TabBarWidget<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        if area.width < 20 || area.height < 1 {
-            return;
-        }
+        put(buf, area, 0, 0, &"─".repeat(area.width.into()), DIM);
 
-        let mut x = area.x + 1;
-
-        for category in Category::all() {
-            let is_selected = *category == self.current;
-            let fkey = category.function_key();
+        // Leave out the key names rather than a whole tab when space is tight
+        let label = |category: &Category, long: bool| {
+            let marker = if self.unsaved.contains(category) { "*" } else { "" };
             let name = category.name();
-
-            // Format: [F1] Outputs
-            let tab_text = format!("[F{fkey}] {name}");
-            let tab_width = tab_text.len() as u16;
-
-            if x + tab_width > area.x + area.width - 1 {
-                break;
+            if long {
+                format!(" [F{}] {name}{marker} ", category.function_key())
+            } else {
+                format!(" {name}{marker} ")
             }
+        };
+        let total = |long| -> usize {
+            Category::all().iter().map(|c| width(&label(c, long)) + 1).sum()
+        };
+        let long = total(true) <= area.width.into();
 
-            let style = if is_selected {
-                Style::default()
-                    .fg(Color::Black)
-                    .bg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD)
+        let mut x = 0;
+        for category in Category::all() {
+            let text = label(category, long);
+            let style = if *category == self.current {
+                Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
+            } else if self.unsaved.contains(category) {
+                Style::default().fg(Color::Cyan)
             } else {
                 Style::default().fg(Color::Gray)
             };
-
-            buf.set_string(x, area.y, &tab_text, style);
-            x += tab_width + 2; // Add spacing between tabs
-
-            // Add separator unless it's the last tab
-            if x < area.x + area.width - 1 {
-                buf.set_string(x - 2, area.y, "|", Style::default().fg(Color::DarkGray));
-            }
+            put(buf, area, x, 0, &text, style);
+            x += width(&text) as u16 + 1;
         }
 
-        // Fill rest with border
-        let border_style = Style::default().fg(Color::DarkGray);
-        for x_pos in x..area.x + area.width {
-            buf.set_string(x_pos, area.y, "─", border_style);
+        let path = format!(" {} ", self.path);
+        let path_width = width(&path) as u16;
+        if x + path_width < area.width {
+            put(buf, area, area.width - path_width, 0, &path, DIM);
         }
     }
 }

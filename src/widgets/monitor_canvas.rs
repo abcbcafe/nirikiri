@@ -5,7 +5,7 @@ use ratatui::{
     widgets::{Block, Borders, Widget},
 };
 
-use crate::model::{OutputViewModel, Position, Size};
+use crate::model::{OutputState, OutputViewModel, Position, Size};
 
 /// Viewport state for the canvas (zoom only, auto-fits to show all monitors)
 #[derive(Debug, Clone)]
@@ -55,15 +55,11 @@ impl<'a> MonitorCanvasWidget<'a> {
         let mut max_x = i32::MIN;
         let mut max_y = i32::MIN;
 
-        for output in &self.view_model.outputs {
-            if !output.enabled {
-                continue;
-            }
-            let pos = self.view_model.get_display_position(&output.name).unwrap_or(output.position);
+        for (output, pos) in self.view_model.layout() {
             min_x = min_x.min(pos.x);
             min_y = min_y.min(pos.y);
-            max_x = max_x.max(pos.x + output.logical_size.width as i32);
-            max_y = max_y.max(pos.y + output.logical_size.height as i32);
+            max_x = max_x.max(pos.x.saturating_add(output.logical_size.width as i32));
+            max_y = max_y.max(pos.y.saturating_add(output.logical_size.height as i32));
         }
 
         (min_x, min_y, max_x, max_y)
@@ -76,26 +72,21 @@ impl<'a> MonitorCanvasWidget<'a> {
         let scale = self.calculate_auto_scale(canvas_area) * self.viewport.scale;
 
         // Offset position by bounds minimum, then scale
-        let rel_x = pos.x - min_x;
-        let rel_y = pos.y - min_y;
+        let rel_x = f64::from(pos.x) - f64::from(min_x);
+        let rel_y = f64::from(pos.y) - f64::from(min_y);
 
         // Small padding from edge
         let padding = 1;
-        let x = padding + (rel_x as f64 * scale) as i32;
-        let y = padding + (rel_y as f64 * scale / 2.0) as i32; // /2 for aspect ratio
+        let x = padding + (rel_x * scale) as i32;
+        let y = padding + (rel_y * scale / 2.0) as i32; // /2 for aspect ratio
 
         (x, y)
     }
 
     fn calculate_auto_scale(&self, area: Rect) -> f64 {
-        if self.view_model.outputs.is_empty() {
-            return 0.05;
-        }
-
         let (min_x, min_y, max_x, max_y) = self.get_bounds();
-
-        let total_width = (max_x - min_x) as f64;
-        let total_height = (max_y - min_y) as f64;
+        let total_width = f64::from(max_x) - f64::from(min_x);
+        let total_height = f64::from(max_y) - f64::from(min_y);
 
         if total_width <= 0.0 || total_height <= 0.0 {
             return 0.05;
@@ -122,6 +113,7 @@ impl<'a> MonitorCanvasWidget<'a> {
         size: Size,
         selected: bool,
         modified: bool,
+        overlaps: bool,
     ) {
         let (screen_x, screen_y) = self.to_screen(pos, canvas_area);
         let scale = self.calculate_auto_scale(canvas_area) * self.viewport.scale;
@@ -130,7 +122,9 @@ impl<'a> MonitorCanvasWidget<'a> {
         let height = ((size.height as f64 * scale / 2.0) as u16).max(1); // /2 for char aspect ratio
 
         // Determine colors
-        let (border_color, fill_color, text_color) = if selected && self.focused {
+        let (border_color, fill_color, text_color) = if overlaps {
+            (Color::Red, if selected { Color::DarkGray } else { Color::Black }, Color::Red)
+        } else if selected && self.focused {
             (Color::Yellow, Color::DarkGray, Color::Yellow)
         } else if selected {
             (Color::White, Color::DarkGray, Color::White)
@@ -187,7 +181,7 @@ impl<'a> MonitorCanvasWidget<'a> {
 
         // Helper to draw text centered horizontally
         let draw_text = |buf: &mut Buffer, text: &str, y: i32, color: Color| {
-            let text_x = left + ((width as i32 - text.len() as i32) / 2).max(1);
+            let text_x = left + ((width as i32 - text.chars().count() as i32) / 2).max(1);
             for (i, ch) in text.chars().enumerate() {
                 let x = text_x + i as i32;
                 if x >= canvas_area.x as i32
@@ -256,24 +250,23 @@ impl<'a> Widget for MonitorCanvasWidget<'a> {
             }
         }
 
-        // Draw each monitor
-        for (idx, output) in self.view_model.outputs.iter().enumerate() {
-            if !output.enabled {
-                continue;
-            }
+        // Draw each monitor, with the selected one on top
+        let overlap = self.view_model.overlap();
+        let selected_name = self.view_model.selected_output().map(|o| &o.name);
+        let is_selected = |o: &OutputState| Some(&o.name) == selected_name;
+        let mut layout: Vec<_> = self.view_model.layout().collect();
+        layout.sort_by_key(|(o, _)| is_selected(o));
 
-            let pos = self.view_model.get_display_position(&output.name).unwrap_or(output.position);
-            let selected = idx == self.view_model.selected_index;
-            let modified = self.view_model.pending_changes.contains_key(&output.name);
-
+        for (output, pos) in layout {
             self.draw_monitor(
                 buf,
                 inner,
                 &output.name,
                 pos,
                 output.logical_size,
-                selected,
-                modified,
+                is_selected(output),
+                self.view_model.pending_changes.contains_key(&output.name),
+                overlap.is_some_and(|(a, b)| output.name == a || output.name == b),
             );
         }
     }

@@ -1,4 +1,4 @@
-use crossterm::event::KeyCode;
+use ratatui::crossterm::event::KeyCode;
 
 /// Available settings categories in the UI
 #[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
@@ -48,29 +48,37 @@ impl Category {
         match self {
             Category::Outputs => &[
                 ("q", "Quit"),
+                ("s", "Save"),
                 ("Tab", "Select"),
                 ("hjkl", "Move"),
                 ("HJKL", "Snap"),
                 ("n", "Normalize"),
-                ("s", "Save"),
+                ("p", "Preview"),
+                ("Esc", "Discard"),
+                ("r", "Reload"),
+                ("+/-/0", "Zoom"),
             ],
             Category::Keybindings => &[
                 ("q", "Quit"),
+                ("s", "Save"),
                 ("j/k", "Navigate"),
-                ("/", "Search"),
                 ("Enter", "Edit"),
                 ("a", "Add"),
                 ("d", "Delete"),
-                ("s", "Save"),
+                ("/", "Search"),
+                ("Esc", "Discard"),
+                ("r", "Reload"),
             ],
             Category::Appearance => &[
                 ("q", "Quit"),
+                ("s", "Save"),
                 ("j/k", "Navigate"),
-                ("Tab", "Expand/Collapse"),
                 ("Enter", "Edit"),
                 ("Space", "Toggle"),
                 ("+/-", "Adjust"),
-                ("s", "Save"),
+                ("Tab", "Collapse"),
+                ("Esc", "Discard"),
+                ("r", "Reload"),
             ],
         }
     }
